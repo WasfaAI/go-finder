@@ -79,7 +79,31 @@ type Through struct {
 }
 
 type RelationField struct {
+	Name    string
 	Table   string
 	Join    *Join
 	Through *Through
+	On      string
+}
+
+func (r RelationField) filterName() string {
+	if r.Name != "" {
+		return r.Name
+	}
+	return r.Table
+}
+
+func (r RelationField) source() string {
+	if r.Name != "" && r.Name != r.Table {
+		return r.Table + " " + r.Name
+	}
+	return r.Table
+}
+
+func (r RelationField) joinOn(from, to string) string {
+	condition := fmt.Sprintf("%s on %s = %s", r.source(), from, to)
+	if r.On != "" {
+		condition += " and " + r.On
+	}
+	return condition
 }

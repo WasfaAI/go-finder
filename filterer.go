@@ -52,11 +52,11 @@ func filterer(
 
 			if len(*relations) > 0 {
 				for _, rel := range *relations {
-					if rel.Table == filterArgs[0] {
+					if rel.filterName() == filterArgs[0] {
 						partOfRelation = true
 						currentRelation = rel
 						if rel.Join == nil {
-							filterArgs[0] = rel.Table + ".id"
+							filterArgs[0] = rel.filterName() + ".id"
 						} else {
 							partOfRelation = true
 							currentRelation = rel
@@ -64,9 +64,7 @@ func filterer(
 							*groupBys = append(*groupBys, filterArgs[0])
 
 							if rel.Through != nil {
-								joinString := fmt.Sprintf(
-									"%s on %s = %s",
-									rel.Table,
+								joinString := rel.joinOn(
 									rel.Join.To,
 									rel.Through.Join.To,
 								)
@@ -79,9 +77,7 @@ func filterer(
 								*results = results.
 									LeftJoin(throughString).LeftJoin(joinString)
 							} else {
-								joinString := fmt.Sprintf(
-									"%s on %s = %s",
-									rel.Table,
+								joinString := rel.joinOn(
 									rel.Join.From,
 									rel.Join.To,
 								)
