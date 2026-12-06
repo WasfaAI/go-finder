@@ -48,8 +48,12 @@ type ConfigIndex struct {
 	// has another name for an active state
 	IsPublic bool
 	Joins    *[]string
-	Selects  *[]string
-	GroupBys *[]string
+	// JoinExprs are LEFT JOINs applied after Joins whose SQL carries "?"
+	// placeholders bound to Args, so a join can filter on a caller value
+	// without writing it into the SQL string.
+	JoinExprs *[]JoinExpr
+	Selects   *[]string
+	GroupBys  *[]string
 	// DisableDefaultGroupBy prevents IndexBuilder from implicitly grouping by
 	// the model's id when GroupBys is nil. The default remains false for
 	// backwards compatibility. An explicitly supplied GroupBys still wins.
@@ -125,6 +129,11 @@ func IndexBuilder[T Model](
 	if c.Joins != nil {
 		for _, join := range *c.Joins {
 			results = results.LeftJoin(join)
+		}
+	}
+	if c.JoinExprs != nil {
+		for _, join := range *c.JoinExprs {
+			results = results.LeftJoin(join.SQL, join.Args...)
 		}
 	}
 	if c.Wheres != nil {
@@ -229,4 +238,10 @@ func IndexBuilder[T Model](
 	indexResponse.Data = &modelList
 
 	return &indexResponse, nil
+}
+
+// JoinExpr is a join clause with bound arguments, see ConfigIndex.JoinExprs.
+type JoinExpr struct {
+	SQL  string
+	Args []any
 }
