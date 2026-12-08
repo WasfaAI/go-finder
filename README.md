@@ -109,6 +109,7 @@ err := finder.LoadChildren(ctx, db, qb, posts,
         Table:   "loyalty_post_branches",
         Key:     "post_id",
         Joins:   []string{"branches b ON b.id = loyalty_post_branches.branch_id"},
+        // LeftJoins: []string{"..."} for optional relations
         Selects: []string{"b.id", "b.code", "b.name"},
         OrderBy: "b.name->>'ar'",
     },

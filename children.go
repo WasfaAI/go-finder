@@ -17,6 +17,8 @@ type Child struct {
 	// Joins are extra joins on the child table, e.g.
 	// "branches b ON b.id = loyalty_post_branches.branch_id".
 	Joins []string
+	// LeftJoins are extra left joins on the child table, same shape as Joins.
+	LeftJoins []string
 	// Selects are the columns of the child item. Their names (or aliases)
 	// must match the json tags of the item type.
 	Selects []string
@@ -45,6 +47,9 @@ func (c *Child) query(
 	}
 	for _, join := range c.Joins {
 		inner = inner.Join(join)
+	}
+	for _, join := range c.LeftJoins {
+		inner = inner.LeftJoin(join)
 	}
 	for _, where := range c.Wheres {
 		inner = inner.Where(where)

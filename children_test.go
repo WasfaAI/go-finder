@@ -48,3 +48,28 @@ func TestChildQueryWithoutOrder(t *testing.T) {
 		t.Fatalf("query:\n%s\nwant:\n%s", query, want)
 	}
 }
+
+func TestChildQueryLeftJoins(t *testing.T) {
+	qb := squirrel.StatementBuilder.PlaceholderFormat(squirrel.Dollar)
+	child := Child{
+		Table:     "meal_recipes",
+		Key:       "meal_id",
+		Joins:     []string{"recipes r ON r.id = meal_recipes.recipe_id"},
+		LeftJoins: []string{"categories c ON c.id = r.category_id"},
+		Selects:   []string{"r.id", "c.name AS category_name"},
+	}
+
+	query, _, err := child.query(&qb, []string{"m1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "SELECT t.parent_key, json_agg(to_jsonb(t) - 'parent_key') AS items" +
+		" FROM (SELECT meal_recipes.meal_id::text AS parent_key, r.id, c.name AS category_name" +
+		" FROM meal_recipes JOIN recipes r ON r.id = meal_recipes.recipe_id" +
+		" LEFT JOIN categories c ON c.id = r.category_id" +
+		" WHERE meal_recipes.meal_id IN ($1)) t GROUP BY t.parent_key"
+	if query != want {
+		t.Fatalf("query: %s, want: %s", query, want)
+	}
+}
