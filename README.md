@@ -113,7 +113,6 @@ err := finder.LoadChildren(ctx, db, qb, posts,
         Selects: []string{"b.id", "b.code", "b.name"},
         OrderBy: "b.name->>'ar'",
     },
-    func(p *Post) string { return p.ID.String() },
     func(p *Post, branches []branch.MinimalModel) { p.Branches = branches },
 )
 ```

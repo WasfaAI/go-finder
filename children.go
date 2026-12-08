@@ -3,6 +3,8 @@ package finder
 import (
 	"context"
 	"encoding/json"
+	"sort"
+	"strings"
 
 	"github.com/Masterminds/squirrel"
 )
@@ -30,6 +32,10 @@ type Child struct {
 	// GroupBys group the child rows, so Selects may hold aggregates such as
 	// json_agg to build a nested list. Include Table.Key.
 	GroupBys []string
+	// Objects build a nested json object per key from columns, the object
+	// key is the column name (or its alias): {"attribute": {"a.id", "a.name"}}
+	// becomes jsonb_build_object('id', a.id, 'name', a.name) AS attribute.
+	Objects map[string][]string
 	// Selects are the columns of the child item. Their names (or aliases)
 	// must match the json tags of the item type.
 	Selects []string
@@ -53,6 +59,9 @@ func (c *Child) query(
 		Columns(c.Selects...).
 		From(c.Table).
 		Where(squirrel.Eq{c.Table + "." + c.Key: keys})
+	for _, name := range sortedKeys(c.Objects) {
+		inner = inner.Column(objectExpr(c.Objects[name]) + " AS " + name)
+	}
 	if c.OrderBy != "" {
 		inner = inner.Column("(" + c.OrderBy + ") AS item_order")
 	}
@@ -87,17 +96,44 @@ func (c *Child) query(
 	return query, args, nil
 }
 
+func sortedKeys(objects map[string][]string) []string {
+	names := make([]string, 0, len(objects))
+	for name := range objects {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func objectExpr(columns []string) string {
+	pairs := make([]string, len(columns))
+	for i, column := range columns {
+		key, expr := objectPair(column)
+		pairs[i] = "'" + strings.ReplaceAll(key, "'", "''") + "', " + expr
+	}
+	return "jsonb_build_object(" + strings.Join(pairs, ", ") + ")"
+}
+
+func objectPair(column string) (key, expr string) {
+	if i := strings.LastIndex(strings.ToLower(column), " as "); i >= 0 {
+		return strings.TrimSpace(column[i+4:]), strings.TrimSpace(column[:i])
+	}
+	if i := strings.LastIndex(column, "."); i >= 0 {
+		return column[i+1:], column
+	}
+	return column, column
+}
+
 // LoadChildren loads the Child list of every parent with one query and hands
-// each parent its items through assign. A parent without rows gets an empty,
+// each parent its items through assign. Parents are matched by GetID(). A parent without rows gets an empty,
 // non nil slice. Items are decoded from json, so the item type needs json
 // tags matching the selected column names.
-func LoadChildren[P any, C any](
+func LoadChildren[P interface{ GetID() string }, C any](
 	ctx context.Context,
 	db Connection,
 	qb *squirrel.StatementBuilderType,
 	parents []P,
 	child Child,
-	parentID func(P) string,
 	assign func(P, []C),
 ) error {
 	if len(parents) == 0 {
@@ -105,7 +141,7 @@ func LoadChildren[P any, C any](
 	}
 	keys := make([]string, len(parents))
 	for i, p := range parents {
-		keys[i] = parentID(p)
+		keys[i] = p.GetID()
 	}
 
 	query, args, err := child.query(qb, keys)

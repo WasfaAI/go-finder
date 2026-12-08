@@ -103,3 +103,30 @@ func TestChildQueryJoinArgsAndGroupBys(t *testing.T) {
 		t.Fatalf("args = %v, want the join argument first", args)
 	}
 }
+
+func TestChildQueryObjects(t *testing.T) {
+	qb := squirrel.StatementBuilder.PlaceholderFormat(squirrel.Dollar)
+	child := Child{
+		Table:   "product_attribute_options",
+		Key:     "product_id",
+		Selects: []string{"ao.id"},
+		Objects: map[string][]string{
+			"uom":       {"uoms.id", "uoms.name AS label"},
+			"attribute": {"a.id", "a.name"},
+		},
+	}
+
+	query, _, err := child.query(&qb, []string{"p1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "SELECT t.parent_key, json_agg(to_jsonb(t) - 'parent_key') AS items" +
+		" FROM (SELECT product_attribute_options.product_id::text AS parent_key, ao.id," +
+		" jsonb_build_object('id', a.id, 'name', a.name) AS attribute," +
+		" jsonb_build_object('id', uoms.id, 'label', uoms.name) AS uom" +
+		" FROM product_attribute_options WHERE product_attribute_options.product_id IN ($1)) t GROUP BY t.parent_key"
+	if query != want {
+		t.Fatalf("query: %s, want: %s", query, want)
+	}
+}
