@@ -1,0 +1,114 @@
+package finder
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/Masterminds/squirrel"
+)
+
+// Child describes a list of rows that hang off a parent row, loaded for a
+// whole page of parents with one query.
+type Child struct {
+	// Table is the child table, e.g. "loyalty_post_branches".
+	Table string
+	// Key is the column of Table holding the parent id, e.g. "post_id".
+	Key string
+	// Joins are extra joins on the child table, e.g.
+	// "branches b ON b.id = loyalty_post_branches.branch_id".
+	Joins []string
+	// Selects are the columns of the child item. Their names (or aliases)
+	// must match the json tags of the item type.
+	Selects []string
+	// OrderBy is an optional sort expression of the child rows.
+	OrderBy string
+	// Wheres are optional extra conditions on the child rows.
+	Wheres []squirrel.Sqlizer
+}
+
+type childRow struct {
+	Key  string `db:"parent_key"`
+	Data []byte `db:"items"`
+}
+
+func (c *Child) query(
+	qb *squirrel.StatementBuilderType,
+	keys []string,
+) (string, []any, error) {
+	inner := qb.
+		Select(c.Table + "." + c.Key + "::text AS parent_key").
+		Columns(c.Selects...).
+		From(c.Table).
+		Where(squirrel.Eq{c.Table + "." + c.Key: keys})
+	if c.OrderBy != "" {
+		inner = inner.Column("(" + c.OrderBy + ") AS item_order")
+	}
+	for _, join := range c.Joins {
+		inner = inner.Join(join)
+	}
+	for _, where := range c.Wheres {
+		inner = inner.Where(where)
+	}
+	innerSQL, args, err := inner.ToSql()
+	if err != nil {
+		return "", nil, err
+	}
+
+	items := "to_jsonb(t) - 'parent_key'"
+	order := ""
+	if c.OrderBy != "" {
+		items = "to_jsonb(t) - 'parent_key' - 'item_order'"
+		order = " ORDER BY t.item_order"
+	}
+	query := "SELECT t.parent_key, json_agg(" + items + order + ") AS items" +
+		" FROM (" + innerSQL + ") t GROUP BY t.parent_key"
+	return query, args, nil
+}
+
+// LoadChildren loads the Child list of every parent with one query and hands
+// each parent its items through assign. A parent without rows gets an empty,
+// non nil slice. Items are decoded from json, so the item type needs json
+// tags matching the selected column names.
+func LoadChildren[P any, C any](
+	ctx context.Context,
+	db Connection,
+	qb *squirrel.StatementBuilderType,
+	parents []P,
+	child Child,
+	parentID func(P) string,
+	assign func(P, []C),
+) error {
+	if len(parents) == 0 {
+		return nil
+	}
+	keys := make([]string, len(parents))
+	for i, p := range parents {
+		keys[i] = parentID(p)
+	}
+
+	query, args, err := child.query(qb, keys)
+	if err != nil {
+		return err
+	}
+	var rows []childRow
+	if err := db.SelectContext(ctx, &rows, query, args...); err != nil {
+		return err
+	}
+
+	byParent := make(map[string][]C, len(rows))
+	for _, r := range rows {
+		var items []C
+		if err := json.Unmarshal(r.Data, &items); err != nil {
+			return err
+		}
+		byParent[r.Key] = items
+	}
+	for i, p := range parents {
+		items, found := byParent[keys[i]]
+		if !found {
+			items = []C{}
+		}
+		assign(p, items)
+	}
+	return nil
+}

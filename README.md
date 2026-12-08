@@ -94,3 +94,25 @@ it in the same query
 - [x] store
 - [x] update
 - [x] destroy
+
+## Child lists
+
+`LoadChildren` loads a list that hangs off every parent of a page (branches of
+posts, items of orders) with one query instead of one per parent. The query
+groups the child rows by parent key and aggregates them as json, so the item
+type needs `json` tags matching the selected column names. A parent without
+rows gets an empty, non nil slice.
+
+```go
+err := finder.LoadChildren(ctx, db, qb, posts,
+    finder.Child{
+        Table:   "loyalty_post_branches",
+        Key:     "post_id",
+        Joins:   []string{"branches b ON b.id = loyalty_post_branches.branch_id"},
+        Selects: []string{"b.id", "b.code", "b.name"},
+        OrderBy: "b.name->>'ar'",
+    },
+    func(p *Post) string { return p.ID.String() },
+    func(p *Post, branches []branch.MinimalModel) { p.Branches = branches },
+)
+```

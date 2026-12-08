@@ -1,0 +1,50 @@
+package finder
+
+import (
+	"testing"
+
+	"github.com/Masterminds/squirrel"
+)
+
+func TestChildQuery(t *testing.T) {
+	qb := squirrel.StatementBuilder.PlaceholderFormat(squirrel.Dollar)
+	child := Child{
+		Table:   "loyalty_post_branches",
+		Key:     "post_id",
+		Joins:   []string{"branches b ON b.id = loyalty_post_branches.branch_id"},
+		Selects: []string{"b.id", "b.code", "b.name"},
+		OrderBy: "b.name->>'ar'",
+	}
+
+	query, args, err := child.query(&qb, []string{"p1", "p2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "SELECT t.parent_key, json_agg(to_jsonb(t) - 'parent_key' - 'item_order' ORDER BY t.item_order) AS items" +
+		" FROM (SELECT loyalty_post_branches.post_id::text AS parent_key, b.id, b.code, b.name, (b.name->>'ar') AS item_order" +
+		" FROM loyalty_post_branches JOIN branches b ON b.id = loyalty_post_branches.branch_id" +
+		" WHERE loyalty_post_branches.post_id IN ($1,$2)) t GROUP BY t.parent_key"
+	if query != want {
+		t.Fatalf("query:\n%s\nwant:\n%s", query, want)
+	}
+	if len(args) != 2 {
+		t.Fatalf("args = %v, want 2", args)
+	}
+}
+
+func TestChildQueryWithoutOrder(t *testing.T) {
+	qb := squirrel.StatementBuilder.PlaceholderFormat(squirrel.Dollar)
+	child := Child{Table: "tags", Key: "item_id", Selects: []string{"tags.id"}}
+
+	query, _, err := child.query(&qb, []string{"i1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "SELECT t.parent_key, json_agg(to_jsonb(t) - 'parent_key') AS items" +
+		" FROM (SELECT tags.item_id::text AS parent_key, tags.id FROM tags WHERE tags.item_id IN ($1)) t GROUP BY t.parent_key"
+	if query != want {
+		t.Fatalf("query:\n%s\nwant:\n%s", query, want)
+	}
+}
