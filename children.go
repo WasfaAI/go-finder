@@ -7,6 +7,12 @@ import (
 	"github.com/Masterminds/squirrel"
 )
 
+// ChildJoin is a join with bound arguments.
+type ChildJoin struct {
+	Clause string
+	Args   []any
+}
+
 // Child describes a list of rows that hang off a parent row, loaded for a
 // whole page of parents with one query.
 type Child struct {
@@ -19,6 +25,11 @@ type Child struct {
 	Joins []string
 	// LeftJoins are extra left joins on the child table, same shape as Joins.
 	LeftJoins []string
+	// LeftJoinArgs are left joins whose condition has bound arguments.
+	LeftJoinArgs []ChildJoin
+	// GroupBys group the child rows, so Selects may hold aggregates such as
+	// json_agg to build a nested list. Include Table.Key.
+	GroupBys []string
 	// Selects are the columns of the child item. Their names (or aliases)
 	// must match the json tags of the item type.
 	Selects []string
@@ -50,6 +61,12 @@ func (c *Child) query(
 	}
 	for _, join := range c.LeftJoins {
 		inner = inner.LeftJoin(join)
+	}
+	for _, join := range c.LeftJoinArgs {
+		inner = inner.LeftJoin(join.Clause, join.Args...)
+	}
+	if len(c.GroupBys) > 0 {
+		inner = inner.GroupBy(c.GroupBys...)
 	}
 	for _, where := range c.Wheres {
 		inner = inner.Where(where)

@@ -73,3 +73,33 @@ func TestChildQueryLeftJoins(t *testing.T) {
 		t.Fatalf("query: %s, want: %s", query, want)
 	}
 }
+
+func TestChildQueryJoinArgsAndGroupBys(t *testing.T) {
+	qb := squirrel.StatementBuilder.PlaceholderFormat(squirrel.Dollar)
+	child := Child{
+		Table:        "product_addon_options",
+		Key:          "product_id",
+		Joins:        []string{"addons a ON a.id = product_addon_options.addon_id"},
+		LeftJoinArgs: []ChildJoin{{Clause: "pricelist_product_addon_options ppao ON ppao.product_id = product_addon_options.product_id AND ppao.pricelist_id = ?", Args: []any{"pl1"}}},
+		Selects:      []string{"a.id", "json_agg(ppao.price) AS options"},
+		GroupBys:     []string{"product_addon_options.product_id", "a.id"},
+	}
+
+	query, args, err := child.query(&qb, []string{"p1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "SELECT t.parent_key, json_agg(to_jsonb(t) - 'parent_key') AS items" +
+		" FROM (SELECT product_addon_options.product_id::text AS parent_key, a.id, json_agg(ppao.price) AS options" +
+		" FROM product_addon_options JOIN addons a ON a.id = product_addon_options.addon_id" +
+		" LEFT JOIN pricelist_product_addon_options ppao ON ppao.product_id = product_addon_options.product_id AND ppao.pricelist_id = $1" +
+		" WHERE product_addon_options.product_id IN ($2)" +
+		" GROUP BY product_addon_options.product_id, a.id) t GROUP BY t.parent_key"
+	if query != want {
+		t.Fatalf("query: %s, want: %s", query, want)
+	}
+	if len(args) != 2 || args[0] != "pl1" {
+		t.Fatalf("args = %v, want the join argument first", args)
+	}
+}
